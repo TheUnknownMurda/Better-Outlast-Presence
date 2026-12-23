@@ -1,1 +1,1 @@
-pypresence>=4.3.0
+# Nothing to install: Python 3.9 or later is enough.

@@ -1,8 +1,8 @@
 """Play statistics, kept between runs in a small JSON file.
 
-Only trials watched live are counted. Replaying the log at startup rebuilds
-the presence but deliberately records nothing, otherwise restarting the tool
-would count the same trial again.
+A trial is counted when it ends. Those that ended before the tool was started
+are found in the log of the running game and counted too; what tells them from
+the ones already counted is the time they ended at.
 """
 
 import json
@@ -12,16 +12,21 @@ import time
 
 import config
 import strings
+from game_constants import trial_names
 
 log = logging.getLogger(__name__)
 
 FORMAT_VERSION = 1
 MIN_TRIAL_SECONDS = 30       # shorter is a bounce back to the lobby, not a trial
-UNFINISHED = "unfinished"    # left, disconnected or the game was closed
+
+# The same ending is timed by the wall clock when watched live and by the
+# log's own clock when found in it later, and the two differ by a few seconds.
+# No two trials can end this close to each other.
+SAME_ENDING = 45.0
 
 
 def duration(seconds):
-    """3725 -> '1h 2m'. Short, and never shows a bare '0m' for a real trial."""
+    """3725 -> '1h 02m'. Short, and never shows a bare '0m' for a real trial."""
     seconds = int(max(0, seconds))
     hours, rest = divmod(seconds, 3600)
     minutes, secs = divmod(rest, 60)
@@ -34,7 +39,7 @@ def duration(seconds):
 
 def _blank():
     return {"trials": 0, "seconds": 0.0, "maps": {}, "difficulties": {},
-            "names": {}, "outcomes": {}, "longest": 0.0}
+            "names": {}, "outcomes": {}, "grades": {}, "longest": 0.0}
 
 
 def _count(table, key):
@@ -46,14 +51,35 @@ def _top(table):
     return max(table.items(), key=lambda kv: kv[1]) if table else None
 
 
+# How a trial is spelled now, whatever an earlier version of this tool wrote.
+_SPELLING = {name.lower(): name for name in trial_names.values()}
+
+
+def _usable(stored):
+    """The totals of a file someone may have edited, minus what makes no sense."""
+    clean = _blank()
+    for key, default in clean.items():
+        value = stored.get(key)     # newer keys are simply absent from an older file
+        if isinstance(default, dict):
+            if isinstance(value, dict):
+                clean[key] = {k: v for k, v in value.items()
+                              if isinstance(v, int) and not isinstance(v, bool)}
+        elif isinstance(value, (int, float)) and not isinstance(value, bool):
+            clean[key] = value
+    names, clean["names"] = clean["names"], {}
+    for name, count in names.items():
+        name = _SPELLING.get(name.lower(), name)
+        clean["names"][name] = clean["names"].get(name, 0) + count
+    return clean
+
+
 class Stats:
     def __init__(self, path=None):
         self.path = path or config.STATS_FILE
         self.total = _blank()
         self.session = _blank()
         self.first_seen = time.time()
-        self._started_at = None
-        self._current = None
+        self.counted_until = 0.0     # when the last trial counted ended
         self.load()
 
     # -- persistence --------------------------------------------------------
@@ -62,21 +88,21 @@ class Stats:
         try:
             with open(self.path, encoding="utf-8") as f:
                 data = json.load(f)
+            # A file from before "counted_until" was saved as a trial ended.
+            saved_at = os.path.getmtime(self.path)
         except (OSError, ValueError):
             return                       # missing or corrupt, start clean
-        if data.get("version") != FORMAT_VERSION:
+        if not isinstance(data, dict) or data.get("version") != FORMAT_VERSION:
             return
-        stored = data.get("total")
-        if isinstance(stored, dict):
-            # Newer keys are simply absent from an older file.
-            self.total = {**_blank(), **stored}
-        self.first_seen = data.get("first_seen", self.first_seen)
+        if isinstance(data.get("total"), dict):
+            self.total = _usable(data["total"])
+        for key, default in (("first_seen", self.first_seen), ("counted_until", saved_at)):
+            value = data.get(key)
+            setattr(self, key, value if isinstance(value, (int, float)) else default)
 
     def save(self):
-        if not config.TRACK_STATS:
-            return
         payload = {"version": FORMAT_VERSION, "first_seen": self.first_seen,
-                   "total": self.total}
+                   "counted_until": self.counted_until, "total": self.total}
         try:
             tmp = self.path + ".tmp"
             with open(tmp, "w", encoding="utf-8") as f:
@@ -87,44 +113,31 @@ class Stats:
 
     # -- recording ----------------------------------------------------------
 
-    def _add(self, bucket, elapsed, result):
+    def record(self, trials):
+        """Count trials that ended, as GameInfo.take_finished() hands them out."""
+        counted = 0
+        for trial in trials:
+            if (not config.TRACK_STATS or trial["seconds"] < MIN_TRIAL_SECONDS
+                    or trial["ended_at"] <= self.counted_until + SAME_ENDING):
+                continue
+            for bucket in (self.total, self.session):
+                self._add(bucket, trial)
+            self.counted_until = trial["ended_at"]
+            counted += 1
+        if counted:
+            self.save()
+        return counted
+
+    @staticmethod
+    def _add(bucket, trial):
         bucket["trials"] += 1
-        bucket["seconds"] += elapsed
-        bucket["longest"] = max(bucket["longest"], elapsed)
-        map_name, level, name = self._current
-        _count(bucket["maps"], map_name)
-        _count(bucket["difficulties"], level)
-        _count(bucket["names"], name)
-        _count(bucket["outcomes"], result or UNFINISHED)
-
-    def trial_started(self, session):
-        self._started_at = time.time()
-        self._current = (session.trial_map, session.difficulty,
-                         session.trial_name or session.trial_id)
-
-    def trial_ended(self, result=None):
-        if self._started_at is None:
-            return
-        elapsed = time.time() - self._started_at
-        self._started_at = None
-        if elapsed < MIN_TRIAL_SECONDS:
-            self._current = None
-            return
-        self._add(self.total, elapsed, result)
-        self._add(self.session, elapsed, result)
-        self._current = None
-        self.save()
-
-    def observe(self, previous_phase, session, in_trial_phase):
-        """Called after every state change while following the log live."""
-        if not config.TRACK_STATS:
-            return
-        now_in_trial = session.game_phase == in_trial_phase
-        was_in_trial = previous_phase == in_trial_phase
-        if now_in_trial and not was_in_trial:
-            self.trial_started(session)
-        elif was_in_trial and not now_in_trial:
-            self.trial_ended(session.trial_result)
+        bucket["seconds"] += trial["seconds"]
+        bucket["longest"] = max(bucket["longest"], trial["seconds"])
+        _count(bucket["maps"], trial["map"])
+        _count(bucket["difficulties"], trial["difficulty"])
+        _count(bucket["names"], trial["name"])
+        _count(bucket["outcomes"], trial["outcome"])
+        _count(bucket["grades"], trial["grade"])
 
     # -- reporting ----------------------------------------------------------
 
@@ -132,34 +145,42 @@ class Stats:
     def _outcomes(table):
         parts = []
         for key, count in sorted(table.items(), key=lambda kv: -kv[1]):
-            label = strings.text("outcome_" + key) if strings.has("outcome_" + key) else key
+            label = strings.ui("outcome_" + key) if strings.has("outcome_" + key) else key
             parts.append("%d %s" % (count, label))
         return ", ".join(parts)
 
-    def _lines(self, bucket, title):
+    @staticmethod
+    def _grades(table):
+        """Best first: S before A, A+ before A before A-."""
+        def rank(grade):
+            letter = -1 if grade[:1] == "S" else ord(grade[:1] or "z")
+            return letter, {"+": 0, "": 1, "-": 2}.get(grade[1:], 3)
+        return "  ".join("%s x%d" % (grade, table[grade]) for grade in sorted(table, key=rank))
+
+    def rows(self, bucket):
+        """(label, value) pairs for one set of figures, empty before the first trial."""
         if not bucket["trials"]:
             return []
-        rows = ["  %s" % title,
-                "    %-22s %s" % (strings.text("stat_trials"), bucket["trials"]),
-                "    %-22s %s" % (strings.text("stat_time"),
-                                  duration(bucket["seconds"]))]
+        rows = [(strings.ui("stat_trials"), str(bucket["trials"])),
+                (strings.ui("stat_time"), duration(bucket["seconds"]))]
         if bucket["longest"]:
-            rows.append("    %-22s %s" % (strings.text("stat_longest"),
-                                          duration(bucket["longest"])))
+            rows.append((strings.ui("stat_longest"), duration(bucket["longest"])))
         if bucket["outcomes"]:
-            rows.append("    %-22s %s" % (strings.text("stat_outcomes"),
-                                          self._outcomes(bucket["outcomes"])))
-        best = _top(bucket["maps"])
-        if best:
-            rows.append("    %-22s %s (%d)" % (strings.text("stat_favourite"),
-                                               best[0], best[1]))
-        best = _top(bucket["names"])
-        if best:
-            rows.append("    %-22s %s (%d)" % (strings.text("stat_favourite_trial"),
-                                               best[0], best[1]))
+            rows.append((strings.ui("stat_outcomes"), self._outcomes(bucket["outcomes"])))
+        if bucket["grades"]:
+            rows.append((strings.ui("stat_grades"), self._grades(bucket["grades"])))
+        for key, table in (("stat_favourite", bucket["maps"]),
+                           ("stat_favourite_trial", bucket["names"])):
+            best = _top(table)
+            if best:
+                rows.append((strings.ui(key), "%s (%d)" % best))
         return rows
 
     def summary(self):
-        rows = self._lines(self.session, strings.text("stat_session"))
-        rows += self._lines(self.total, strings.text("stat_total"))
-        return rows
+        lines = []
+        for title, bucket in (("stat_session", self.session), ("stat_total", self.total)):
+            rows = self.rows(bucket)
+            if rows:
+                lines.append("  %s" % strings.ui(title))
+                lines += ["    %-22s %s" % row for row in rows]
+        return lines

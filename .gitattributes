@@ -1,2 +1,6 @@
 # Auto detect text files and perform LF normalization
 * text=auto
+
+# Windows runs and builds these as they are, from a downloaded ZIP as well
+*.bat text eol=crlf
+*.iss text eol=crlf

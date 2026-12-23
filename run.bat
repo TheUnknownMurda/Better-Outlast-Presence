@@ -1,18 +1,20 @@
 @echo off
+rem Runs Better Outlast Presence from its source. Options go through, for
+rem example: run.bat --doctor
 title Better Outlast Presence
 cd /d "%~dp0"
 
-python -c "import pypresence" 2>nul
-if errorlevel 1 (
-    echo pypresence is missing, installing it...
-    python -m pip install -r requirements.txt || goto :fail
-)
+set "PYTHON=python"
+where python >nul 2>nul || set "PYTHON=py -3"
+%PYTHON% -c "import sys; sys.exit(sys.version_info < (3, 9))" 2>nul || goto :nopython
 
-python main.py
-if errorlevel 1 goto :fail
-exit /b 0
+%PYTHON% main.py %*
+if errorlevel 1 pause
+exit /b
 
-:fail
-echo.
-echo Better Outlast Presence stopped with an error.
+:nopython
+echo Python 3.9 or later is needed: https://www.python.org/downloads/
+echo The installer of Better Outlast Presence brings its own and needs nothing:
+echo https://github.com/TheUnknownMurda/Better-Outlast-Presence/releases/latest
 pause
+exit /b 1
