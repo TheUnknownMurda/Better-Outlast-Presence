@@ -24,11 +24,11 @@ import system
 from GameInfo import GameInfo, parse_log_time
 from presence import DryPipe, PresenceClient
 from stats import Stats, duration
+from tray import Tray
 
 log = logging.getLogger("outlast")
 ui = strings.ui
 
-NAME = "Better Outlast Presence"
 CLOSED_MARKER = "Log file closed"
 TAIL_BYTES = 4096
 MAX_ELAPSED = 24 * 3600     # longest believable "elapsed" reading
@@ -152,7 +152,7 @@ class App:
             if not waiting:
                 waiting = True
                 log.info("%s", ui("msg_waiting"))
-                system.set_title(NAME)
+                system.set_title(config.NAME)
             self.pause(config.CLIENT_POLL_INTERVAL)
 
     def pause(self, seconds):
@@ -287,7 +287,7 @@ class App:
         if said != self._said:          # a tooltip changing is not news
             self._said = said
             log.info("%s", said)
-            system.set_title("%s - %s" % (said.split(" | ")[0], NAME))
+            system.set_title("%s - %s" % (said.split(" | ")[0], config.NAME))
 
 
 # --- settings and messages -------------------------------------------------------
@@ -365,7 +365,7 @@ def run(args, problems=()):
     stats = Stats()
     scene = console.Scene(stats)
     scene.resumes = resume
-    view = None
+    view = icon = None
     draws = not args.background and console.can_draw()
     if draws:
         console.use_scene_log(scene)
@@ -407,6 +407,11 @@ def run(args, problems=()):
         view = console.Console(scene, {"h": toggle_card, "s": toggle_stats, "q": instance.stop},
                                refresh)
         view.start()
+    if args.background or not rehearsal:
+        # Its "Quit" ends everything, even when closing the window would not.
+        icon = Tray(scene, toggle_card, lambda: instance.stop(by_user=False), refresh,
+                    has_console=not args.background)
+        icon.start()
     try:
         app = App(instance, client, stats, scene, args)
         if args.demo:
@@ -414,6 +419,8 @@ def run(args, problems=()):
         else:
             app.run()
     finally:
+        if icon:
+            icon.close()
         client.close()
         instance.release()
         # Whoever has it in the background expects the presence to go on after
@@ -428,14 +435,16 @@ def run(args, problems=()):
             log.info("%s", ui("msg_handed_back" if handed_back else "msg_stopped"))
             print_stats(stats)
             guard.remove()
+        else:
+            log.info("%s", ui("msg_stopped"))       # in the journal
     return 0
 
 
 def parse_args(argv=None):
     parser = argparse.ArgumentParser(
-        prog=NAME, description="Discord Rich Presence for The Outlast Trials.")
+        prog=config.NAME, description="Discord Rich Presence for The Outlast Trials.")
     parser.add_argument("--background", action="store_true",
-                        help="run without a window (used by the startup shortcut)")
+                        help="run without a window, as an icon next to the clock")
     parser.add_argument("--stop", action="store_true",
                         help="stop the copy that is running, and exit")
     parser.add_argument("--startup", choices=["on", "off"],

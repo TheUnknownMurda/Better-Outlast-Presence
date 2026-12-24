@@ -28,8 +28,10 @@ class FakeDiscord:
         self._handle = None
         self._kick = self._stop = False
         self._lock = threading.Lock()
+        self._listening = threading.Event()
         self._thread = threading.Thread(target=self._serve, daemon=True)
         self._thread.start()
+        self._listening.wait(5)     # or the first one to call could find nobody
 
     @property
     def last(self):
@@ -64,6 +66,7 @@ class FakeDiscord:
             handle = _winapi.CreateNamedPipe(
                 self.prefix + "0", _winapi.PIPE_ACCESS_DUPLEX, 0,
                 _winapi.PIPE_UNLIMITED_INSTANCES, 65536, 65536, 0, _winapi.NULL)
+            self._listening.set()
             try:
                 _winapi.ConnectNamedPipe(handle, False)
             except OSError as exc:

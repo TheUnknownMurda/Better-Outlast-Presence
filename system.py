@@ -16,6 +16,9 @@ import shutil
 import subprocess
 import sys
 import time
+import winreg
+
+import config
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 MAIN = os.path.join(HERE, "main.py")
@@ -27,7 +30,11 @@ GAME_PROCESS = "totclient*-shipping.exe"
 # meet the copy the user has running.
 _SHARED = "Local\\" + os.environ.get("BETTER_OUTLAST_INSTANCE", "BetterOutlastPresence")
 
-LINK_NAME = "Better Outlast Presence.lnk"
+LINK_NAME = config.NAME + ".lnk"
+
+# Where the installer notes what it did. The tests have their own.
+UNINSTALL_KEY = os.environ.get("BETTER_OUTLAST_UNINSTALL_KEY",
+                               "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\" + config.NAME)
 
 _k32 = ctypes.WinDLL("kernel32", use_last_error=True)
 _u32 = ctypes.WinDLL("user32", use_last_error=True)
@@ -55,36 +62,40 @@ class _PowerStatus(ctypes.Structure):
                 ("BatteryLifeTime", wt.DWORD), ("BatteryFullLifeTime", wt.DWORD)]
 
 
-def _declare(library, name, result, *arguments):
+def declare(library, name, result, *arguments):
+    """Tell ctypes what a Windows function takes and returns."""
     function = getattr(library, name)
     function.restype = result
     function.argtypes = arguments
 
 
-_declare(_k32, "CreateToolhelp32Snapshot", wt.HANDLE, wt.DWORD, wt.DWORD)
-_declare(_k32, "Process32FirstW", wt.BOOL, wt.HANDLE, ctypes.POINTER(_ProcessEntry))
-_declare(_k32, "Process32NextW", wt.BOOL, wt.HANDLE, ctypes.POINTER(_ProcessEntry))
-_declare(_k32, "CreateMutexW", wt.HANDLE, ctypes.c_void_p, wt.BOOL, wt.LPCWSTR)
-_declare(_k32, "CreateEventW", wt.HANDLE, ctypes.c_void_p, wt.BOOL, wt.BOOL, wt.LPCWSTR)
-_declare(_k32, "OpenEventW", wt.HANDLE, wt.DWORD, wt.BOOL, wt.LPCWSTR)
-_declare(_k32, "SetEvent", wt.BOOL, wt.HANDLE)
-_declare(_k32, "ResetEvent", wt.BOOL, wt.HANDLE)
-_declare(_k32, "WaitForSingleObject", wt.DWORD, wt.HANDLE, wt.DWORD)
-_declare(_k32, "CloseHandle", wt.BOOL, wt.HANDLE)
-_declare(_k32, "OpenProcess", wt.HANDLE, wt.DWORD, wt.BOOL, wt.DWORD)
-_declare(_k32, "CreateFileW", wt.HANDLE, wt.LPCWSTR, wt.DWORD, wt.DWORD, ctypes.c_void_p,
-         wt.DWORD, wt.DWORD, wt.HANDLE)
-_declare(_k32, "GetSystemPowerStatus", wt.BOOL, ctypes.POINTER(_PowerStatus))
-_declare(_k32, "GetUserDefaultUILanguage", wt.WORD)
-_declare(_k32, "GetStdHandle", wt.HANDLE, wt.DWORD)
-_declare(_k32, "GetConsoleMode", wt.BOOL, wt.HANDLE, ctypes.POINTER(wt.DWORD))
-_declare(_k32, "SetConsoleMode", wt.BOOL, wt.HANDLE, wt.DWORD)
-_declare(_k32, "SetConsoleTitleW", wt.BOOL, wt.LPCWSTR)
-_declare(_k32, "GetConsoleWindow", wt.HWND)
-_declare(_k32, "GetConsoleProcessList", wt.DWORD, ctypes.POINTER(wt.DWORD), wt.DWORD)
-_declare(_u32, "IsIconic", wt.BOOL, wt.HWND)
-_declare(_u32, "IsWindowVisible", wt.BOOL, wt.HWND)
-_declare(_u32, "GetClassNameW", ctypes.c_int, wt.HWND, wt.LPWSTR, ctypes.c_int)
+declare(_k32, "CreateToolhelp32Snapshot", wt.HANDLE, wt.DWORD, wt.DWORD)
+declare(_k32, "Process32FirstW", wt.BOOL, wt.HANDLE, ctypes.POINTER(_ProcessEntry))
+declare(_k32, "Process32NextW", wt.BOOL, wt.HANDLE, ctypes.POINTER(_ProcessEntry))
+declare(_k32, "CreateMutexW", wt.HANDLE, ctypes.c_void_p, wt.BOOL, wt.LPCWSTR)
+declare(_k32, "CreateEventW", wt.HANDLE, ctypes.c_void_p, wt.BOOL, wt.BOOL, wt.LPCWSTR)
+declare(_k32, "OpenEventW", wt.HANDLE, wt.DWORD, wt.BOOL, wt.LPCWSTR)
+declare(_k32, "SetEvent", wt.BOOL, wt.HANDLE)
+declare(_k32, "ResetEvent", wt.BOOL, wt.HANDLE)
+declare(_k32, "WaitForSingleObject", wt.DWORD, wt.HANDLE, wt.DWORD)
+declare(_k32, "CloseHandle", wt.BOOL, wt.HANDLE)
+declare(_k32, "OpenProcess", wt.HANDLE, wt.DWORD, wt.BOOL, wt.DWORD)
+declare(_k32, "CreateFileW", wt.HANDLE, wt.LPCWSTR, wt.DWORD, wt.DWORD, ctypes.c_void_p,
+        wt.DWORD, wt.DWORD, wt.HANDLE)
+declare(_k32, "GetSystemPowerStatus", wt.BOOL, ctypes.POINTER(_PowerStatus))
+declare(_k32, "GetUserDefaultUILanguage", wt.WORD)
+declare(_k32, "GetStdHandle", wt.HANDLE, wt.DWORD)
+declare(_k32, "GetConsoleMode", wt.BOOL, wt.HANDLE, ctypes.POINTER(wt.DWORD))
+declare(_k32, "SetConsoleMode", wt.BOOL, wt.HANDLE, wt.DWORD)
+declare(_k32, "SetConsoleTitleW", wt.BOOL, wt.LPCWSTR)
+declare(_k32, "GetConsoleWindow", wt.HWND)
+declare(_k32, "GetConsoleProcessList", wt.DWORD, ctypes.POINTER(wt.DWORD), wt.DWORD)
+declare(_u32, "IsIconic", wt.BOOL, wt.HWND)
+declare(_u32, "IsWindowVisible", wt.BOOL, wt.HWND)
+declare(_u32, "GetClassNameW", ctypes.c_int, wt.HWND, wt.LPWSTR, ctypes.c_int)
+declare(_u32, "GetAncestor", wt.HWND, wt.HWND, wt.UINT)
+declare(_u32, "ShowWindow", wt.BOOL, wt.HWND, ctypes.c_int)
+declare(_u32, "SetForegroundWindow", wt.BOOL, wt.HWND)
 
 
 # --- the game ---------------------------------------------------------------
@@ -252,10 +263,15 @@ def stop_running(timeout=8.0):
 
 # --- in the background, and with Windows ------------------------------------
 
+def _python(name):
+    """This same Python under another name, or None."""
+    beside = os.path.join(os.path.dirname(sys.executable), name)
+    return beside if os.path.exists(beside) else shutil.which(name)
+
+
 def pythonw():
     """The Python that opens no window, or None."""
-    beside = os.path.join(os.path.dirname(sys.executable), "pythonw.exe")
-    return beside if os.path.exists(beside) else shutil.which("pythonw")
+    return _python("pythonw.exe")
 
 
 def start_background(*arguments):
@@ -269,6 +285,41 @@ def start_background(*arguments):
     except OSError:
         return False
     return True
+
+
+def installed():
+    """What the installer noted about this copy, by name. Empty if it did not put it here."""
+    values = {}
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, UNINSTALL_KEY) as key:
+            for index in range(winreg.QueryInfoKey(key)[1]):
+                name, value, _ = winreg.EnumValue(key, index)
+                values[name] = value
+    except OSError:
+        pass
+    here = os.path.normcase(values.get("InstallLocation", "")) == os.path.normcase(HERE)
+    return values if here else {}
+
+
+def open_console():
+    """Start a copy with a window. It takes over from the one that runs."""
+    link = os.path.join(installed().get("StartMenuFolder", ""), LINK_NAME)
+    if os.path.isabs(link) and os.path.exists(link):
+        os.startfile(link)          # the installer's shortcut, which gives the window its icon
+    else:
+        subprocess.Popen([_python("python.exe"), MAIN], cwd=HERE, close_fds=True,
+                         creationflags=subprocess.CREATE_NEW_CONSOLE)
+
+
+def open_notepad(path):
+    subprocess.Popen([os.path.join(os.environ["SYSTEMROOT"], "System32", "notepad.exe"), path],
+                     close_fds=True)
+
+
+def icon():
+    """The icon's file: next to the program once installed, with the installer's files before that."""
+    beside = os.path.join(HERE, "icon.ico")
+    return beside if os.path.exists(beside) else os.path.join(HERE, "installer", "icon.ico")
 
 
 def startup_link():
@@ -299,11 +350,13 @@ def start_with_windows(wanted):
         return "'%s'" % str(text).replace("'", "''")
 
     script = ("$s=(New-Object -ComObject WScript.Shell).CreateShortcut(%s);$s.TargetPath=%s;"
-              "$s.Arguments=%s;$s.WorkingDirectory=%s;$s.Save()"
-              % (quoted(link), quoted(program), quoted('"%s" --background' % MAIN), quoted(HERE)))
+              "$s.Arguments=%s;$s.WorkingDirectory=%s;$s.IconLocation=%s;$s.Save()"
+              % (quoted(link), quoted(program), quoted('"%s" --background' % MAIN), quoted(HERE),
+                 quoted(icon())))
     try:
         done = subprocess.run(["powershell", "-NoProfile", "-Command", script],
-                              capture_output=True, text=True, timeout=60)
+                              capture_output=True, text=True, timeout=60,
+                              creationflags=subprocess.CREATE_NO_WINDOW)
     except (OSError, subprocess.TimeoutExpired) as exc:
         return str(exc)
     if done.returncode or not os.path.exists(link):
@@ -344,6 +397,7 @@ def battery():
 _STDIN, _STDOUT = wt.DWORD(-10), wt.DWORD(-11)
 _ANSI = 0x1 | 0x2 | 0x4             # processed output, wrapping, escape sequences
 _EXTENDED_FLAGS, _QUICK_EDIT = 0x80, 0x40
+_ROOT_OWNER, _RESTORE = 3, 9
 
 
 def _console_mode(which, value=None):
@@ -399,6 +453,18 @@ def owns_window():
 def minimised():
     window = _k32.GetConsoleWindow()
     return bool(window and _u32.IsIconic(window))
+
+
+def show_console():
+    """Bring our own window to the front."""
+    window = _k32.GetConsoleWindow()
+    if window:
+        # The window we know of belongs to the real one in Windows Terminal, and
+        # to nobody elsewhere.
+        window = _u32.GetAncestor(window, _ROOT_OWNER)
+        if _u32.IsIconic(window):
+            _u32.ShowWindow(window, _RESTORE)
+        _u32.SetForegroundWindow(window)
 
 
 class CloseGuard:

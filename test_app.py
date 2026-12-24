@@ -5,6 +5,8 @@ own: neither the user's Discord, statistics or settings, nor a copy of the
 tool that is running, are touched.
 """
 
+import ctypes
+import ctypes.wintypes as wt
 import json
 import logging
 import os
@@ -31,6 +33,7 @@ import main                                         # noqa: E402
 import presence                                     # noqa: E402
 import strings                                      # noqa: E402
 import system                                       # noqa: E402
+import tray                                         # noqa: E402
 from fake_discord import FakeDiscord                # noqa: E402
 from GameInfo import GameInfo                       # noqa: E402
 from stats import Stats                             # noqa: E402
@@ -408,6 +411,7 @@ class HandingBack(Folder):
         for module, name, value in ((system, "start_background", lambda *a: started.append(a) or True),
                                     (system, "Instance", Watched), (system, "running", lambda: False),
                                     (presence, "PIPES", discord.prefix),
+                                    (tray, "_notify", lambda *_: False),        # no icon for real
                                     (system, "starts_with_windows", lambda: self.startup)):
             self.addCleanup(setattr, module, name, getattr(module, name))
             setattr(module, name, value)
@@ -430,6 +434,229 @@ class HandingBack(Folder):
         self.assertEqual(self.run_until(lambda copy: system.request_stop()), [])
         self.startup = False
         self.assertEqual(self.run_until(lambda copy: copy.stop()), [])
+        self.assertTrue(os.path.exists(self.path("config.json")))       # left there to be filled in
+
+
+class Icon(Folder):
+    """The icon next to the clock. The taskbar, the menu's screen and the console are stand-ins."""
+
+    def setUp(self):
+        super().setUp()
+        self.taskbar = True         # whether there is one to hear us
+        self.tip = None             # what the icon says, while it is there
+        self.menu, self.pick = None, None       # the last one shown; the words to choose in the next
+        self.done, self.startup = [], False
+        for module, name, stand_in in (
+                (tray, "LOOK", 0.02), (tray, "_notify", self.notify), (tray, "_choose", self.choose),
+                (system, "running", lambda: False),
+                (system, "open_console", lambda: self.done.append("console")),
+                (system, "show_console", lambda: self.done.append("shown")),
+                (system, "open_notepad", self.done.append),
+                (system, "starts_with_windows", lambda: self.startup),
+                (system, "start_with_windows", lambda wanted: setattr(self, "startup", wanted))):
+            patch = mock.patch.object(module, name, stand_in)
+            patch.start()
+            self.addCleanup(patch.stop)
+        self.scene = console.Scene()
+
+    def notify(self, order, data):
+        """As strict as the real taskbar."""
+        there = self.tip is not None
+        if not self.taskbar or there != (order != tray._ADD):
+            return False
+        self.assertEqual((data.cbSize, data.uVersion, bool(data.hIcon)), (ctypes.sizeof(data), 4, True))
+        if order != tray._SET_VERSION:
+            self.tip = None if order == tray._DELETE else data.szTip
+        return True
+
+    def choose(self, window, menu, x, y):
+        self.menu, chosen = [], 0
+        u32 = ctypes.WinDLL("user32")
+        default = u32.GetMenuDefaultItem(wt.HMENU(menu), False, 0)
+        for position in range(u32.GetMenuItemCount(wt.HMENU(menu))):
+            words = ctypes.create_unicode_buffer(200)
+            u32.GetMenuStringW(wt.HMENU(menu), position, words, 200, 0x400)
+            state = u32.GetMenuState(wt.HMENU(menu), position, 0x400)
+            number = u32.GetMenuItemID(wt.HMENU(menu), position)
+            if words.value and words.value == self.pick:
+                chosen, self.pick = number, None
+            self.menu.append("---" if state & tray._LINE else "%s%s%s" % (
+                "√" if state & tray._TICKED else "", words.value,
+                "*" if number == default else " (greyed)" if state & tray._GREYED else ""))
+        self.at = x, y
+        return chosen
+
+    def show(self):
+        icon = tray.Tray(self.scene, lambda: setattr(self.scene, "hidden", not self.scene.hidden),
+                         lambda: self.done.append("stop"))
+        icon.start()
+        self.addCleanup(icon.close)
+        self.assertTrue(icon._ready.wait(5))
+        return icon
+
+    @staticmethod
+    def send(icon, message, wparam=0, lparam=0):
+        """Once this returns, the icon has dealt with it."""
+        ctypes.WinDLL("user32").SendMessageW(wt.HWND(icon._window), message, wt.WPARAM(wparam),
+                                             wt.LPARAM(lparam))
+
+    def right_click(self, icon, pick=None, x=1800, y=1040):
+        self.pick = pick
+        self.send(icon, tray._WM_ICON, (y & 0xFFFF) << 16 | x & 0xFFFF, 1 << 16 | tray._WM_CONTEXTMENU)
+        self.assertIsNone(self.pick, "not in the menu: %s" % self.menu)
+        self.assertEqual(self.at, (x, y))
+        return self.menu
+
+    def test_it_says_what_the_card_shows(self):
+        self.assertEqual(tray.headline(self.scene), "Waiting for The Outlast Trials to start")
+        self.scene.game = True
+        self.assertEqual(tray.headline(self.scene), "Game running, waiting for its first screen")
+        self.scene.look(replay(SESSION_LOG[:33])[0])
+        self.assertEqual(tray.headline(self.scene), "Kill the Snitch | Police Station - Standard")
+        self.scene.link = presence.MISSING
+        self.assertEqual(tray.headline(self.scene), "Discord is not running")
+        self.scene.link = presence.REFUSED
+        self.assertEqual(tray.headline(self.scene), "Discord refuses the connection")
+        self.scene.hidden = True
+        self.assertEqual(tray.headline(self.scene), "Card hidden")
+
+    def test_it_is_there_for_as_long_as_the_tool_runs(self):
+        icon = self.show()
+        self.assertEqual(self.tip, "Better Outlast Presence\nWaiting for The Outlast Trials to start")
+        self.scene.look(replay(SESSION_LOG[:17])[0])
+        self.assertTrue(eventually(lambda: self.tip == "Better Outlast Presence\n"
+                                                       "In the Sleep Room | US East (31 ms)"))
+        icon.close()
+        self.assertIsNone(self.tip)
+        self.assertFalse(icon._thread.is_alive())
+
+    def test_it_waits_for_the_taskbar_and_comes_back_with_a_new_one(self):
+        self.taskbar = False                # Windows is still starting
+        icon = self.show()
+        self.assertIsNone(self.tip)
+        self.taskbar = True
+        self.assertTrue(eventually(lambda: self.tip))
+        self.tip = None                     # Explorer crashed, and its icons with it
+        self.send(icon, ctypes.WinDLL("user32").RegisterWindowMessageW("TaskbarCreated"))
+        self.assertTrue(self.tip)
+        self.assertTrue(icon._there)
+
+    def test_a_tooltip_is_never_too_long(self):
+        config.TEXT_OVERRIDES = {"lobby": "\U0001f480" * 100}
+        self.scene.look(replay(SESSION_LOG[:17])[0])
+        self.show()
+        self.assertEqual(self.tip, "Better Outlast Presence\n" + "\U0001f480" * 51)
+
+    def test_a_click_opens_the_console_once(self):
+        icon = self.show()
+        for event in (tray._SELECTED, tray._SELECTED, tray._KEY_SELECTED):
+            self.send(icon, tray._WM_ICON, 0, 1 << 16 | event)
+        self.assertEqual(self.done, ["console"])
+        icon._opening_until = 0
+        self.right_click(icon, "Open the console")
+        self.assertEqual(self.done, ["console"] * 2)
+
+    def test_the_menu(self):
+        icon = self.show()
+        self.assertEqual(self.right_click(icon, x=-300, y=12),
+                         ["Waiting for The Outlast Trials to start (greyed)", "---", "Open the console*",
+                          "Hide the card", "---", "Start with Windows", "Settings", "---", "Quit"])
+        self.right_click(icon, "Hide the card")
+        self.assertIn("Card hidden", self.tip)              # at once, not at the next look
+        self.assertEqual(self.right_click(icon, "Show the card")[0], "Card hidden (greyed)")
+        self.assertNotIn("Card hidden", self.tip)
+        self.right_click(icon, "Start with Windows")
+        self.assertTrue(eventually(lambda: self.startup))
+        self.right_click(icon, "Settings")
+        self.assertEqual(self.done, [config.SETTINGS_FILE])
+        self.assertTrue(os.path.exists(config.SETTINGS_FILE))
+        strings.set_console_language("fr")
+        self.assertEqual(self.right_click(icon),
+                         ["En attente de The Outlast Trials (greyed)", "---", "Ouvrir la console*",
+                          "Cacher la carte", "---", "√Démarrer avec Windows", "Réglages", "---", "Quitter"])
+
+    def test_every_way_to_end_it(self):
+        for end in (lambda icon: self.right_click(icon, "Quit"),
+                    lambda icon: self.send(icon, tray._WM_CLOSE),               # taskkill
+                    lambda icon: self.send(icon, tray._WM_ENDSESSION, 1)):      # Windows closing
+            icon = self.show()
+            self.send(icon, tray._WM_ENDSESSION, 0)         # it is not closing after all
+            self.assertEqual((bool(self.tip), self.done), (True, []))
+            end(icon)
+            self.assertEqual((self.tip, self.done), (None, ["stop"]))
+            icon._thread.join(5)
+            self.assertFalse(icon._thread.is_alive())
+            self.done.clear()
+
+    def test_it_can_be_turned_off_while_it_runs(self):
+        config.TRAY_ICON = False
+        icon = self.show()
+        self.assertIsNone(self.tip)
+        config.TRAY_ICON = True
+        self.assertTrue(eventually(lambda: self.tip))
+        config.TRAY_ICON = False
+        self.assertTrue(eventually(lambda: self.tip is None))
+        self.assertTrue(icon._thread.is_alive())
+
+    def test_an_error_in_its_menu_ends_nothing(self):
+        icon = self.show()
+        with mock.patch.object(system, "open_notepad", mock.Mock(side_effect=OSError)):
+            self.right_click(icon, "Settings")
+        self.right_click(icon, "Hide the card")
+        self.assertTrue(self.scene.hidden)
+
+    def run_the_tool_from_it(self, window, opened):
+        icons = []
+
+        class Watched(tray.Tray):
+            def __init__(self, *arguments, **named):
+                super().__init__(*arguments, **named)
+                icons.append(self)
+
+        discord = FakeDiscord()
+        self.addCleanup(discord.stop)
+        self.addCleanup(system.request_stop)
+        self.write(*SESSION_LOG[:17])               # a fresh log is taken for a game
+        self.startup = True
+        with mock.patch.object(presence, "PIPES", discord.prefix), \
+                mock.patch.object(system, "windows_language", lambda: "en-US"), \
+                mock.patch.object(main, "Tray", Watched), \
+                mock.patch.object(system, "start_background", self.done.append):
+            tool = threading.Thread(target=main.main, daemon=True,
+                                    args=([window, "--log-path", config.LOG_PATH],))
+            tool.start()
+            self.assertTrue(discord.wait_for(1))
+            self.assertTrue(eventually(lambda: "In the Sleep Room" in (self.tip or "")))
+            self.right_click(icons[0], "Hide the card")
+            self.assertTrue(discord.left.wait(5))
+            self.assertTrue(system.flagged("hidden"))
+            self.right_click(icons[0], "Show the card")
+            self.assertTrue(discord.wait_for(2))
+            for _ in range(2):
+                self.send(icons[0], tray._WM_ICON, 0, 1 << 16 | tray._SELECTED)
+            self.right_click(icons[0], "Quit")
+            self.assertIsNone(self.tip)
+            tool.join(5)
+        self.assertFalse(tool.is_alive() or system.is_running())
+        self.assertEqual(self.done, opened)         # and nothing took over
+
+    def test_the_tool_without_a_window_is_run_from_it(self):
+        self.run_the_tool_from_it("--background", ["console"])
+
+    def test_the_tool_with_a_window_is_run_from_it_too(self):
+        self.run_the_tool_from_it("--plain", ["shown", "shown"])
+
+    def test_the_console_opens_through_the_shortcut_of_the_installer(self):
+        mock.patch.stopall()
+        with mock.patch.object(os, "startfile", self.done.append, create=True), \
+                mock.patch.object(subprocess, "Popen", lambda command, **_: self.done.append(command)):
+            with mock.patch.object(system, "installed", lambda: {"StartMenuFolder": self.folder}):
+                system.open_console()               # someone deleted it
+                self.write(name=system.LINK_NAME)
+                system.open_console()
+            system.open_console()                   # this copy was not installed
+        program = [os.path.join(os.path.dirname(sys.executable), "python.exe"), system.MAIN]
+        self.assertEqual(self.done, [program, self.path(system.LINK_NAME), program])
 
 
 class Settings(Folder):
@@ -499,6 +726,7 @@ class Copies(Folder):
         self.discord = FakeDiscord()
         self.addCleanup(self.discord.stop)
         self.write(*SESSION_LOG[:17])           # a fresh log is taken for a game
+        self.write('{"tray_icon": false}', name="config.json")      # not next to the user's own clock
         self.environment = dict(os.environ, BETTER_OUTLAST_DATA=self.folder,
                                 BETTER_OUTLAST_DISCORD_PIPE=self.discord.prefix,
                                 BETTER_OUTLAST_INSTANCE="BetterOutlastTest-" + uuid.uuid4().hex,
@@ -529,8 +757,8 @@ class Copies(Folder):
         with open(self.path("presence.log"), encoding="utf-8") as f:
             journal = f.read()
         self.assertIn("In the Sleep Room", journal)
+        self.assertEqual(len(re.findall(" INFO (Stopped|Arrêté)$", journal, re.MULTILINE)), 1, journal)
         self.assertNotIn(PROFILE, journal)
-        self.assertTrue(os.path.exists(self.path("config.json")))
 
     def test_the_copy_without_a_window_keeps_a_journal(self):
         self.addCleanup(lambda: self.start("--stop").wait(15))

@@ -95,6 +95,12 @@ CLIENT_POLL_INTERVAL = 5.0   # how often we check whether the game was launched
 RPC_MIN_INTERVAL = 2.0       # shortest wait between two updates sent to Discord
 RECONNECT_DELAY = 15.0       # wait between two Discord reconnection attempts
 
+# --- The icon next to the clock ---------------------------------------------
+
+# It is there for as long as the tool runs, with a window or without one: what
+# the card shows, a menu to hide it, and the way out.
+TRAY_ICON = True
+
 # --- Console ---------------------------------------------------------------
 
 CONSOLE = "full"             # "plain" prints one line per event instead
@@ -107,7 +113,8 @@ VERBOSE = False              # True -> also print every log line we matched
 _DEFAULTS = {name: value for name, value in globals().items() if name.isupper()
              and not name.startswith("_")}
 
-VERSION = "1.0.0"
+NAME = "Better Outlast Presence"
+VERSION = "1.1.0"
 
 SETTINGS_FILE = os.path.join(_DATA, "config.json")
 STATS_FILE = os.path.join(_DATA, "stats.json")
@@ -179,8 +186,7 @@ def load(path=None):
     except (OSError, ValueError) as exc:
         return [("settings_unreadable", {"error": exc})]
 
-    globals().update(_DEFAULTS)
-    problems = []
+    values, problems = dict(_DEFAULTS), []
     for key, value in chosen.items():
         name = key.upper()
         if key.startswith("_"):
@@ -190,7 +196,8 @@ def load(path=None):
         elif not _acceptable(name, value):
             problems.append(("settings_invalid", {"name": key, "value": json.dumps(value)}))
         else:
-            globals()[name] = value
+            values[name] = value
+    globals().update(values)        # in one go: other threads read them
     return problems
 
 

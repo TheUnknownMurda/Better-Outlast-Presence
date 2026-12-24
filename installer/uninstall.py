@@ -24,25 +24,8 @@ ui = strings.ui
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
-# What the installer noted. The tests have their own.
-KEY = os.environ.get("BETTER_OUTLAST_UNINSTALL_KEY",
-                     r"Software\Microsoft\Windows\CurrentVersion\Uninstall\Better Outlast Presence")
-
 PROGRAM = ("*.py", "README.md", "LICENSE", "THIRD_PARTY.md", "icon.ico", "presence.log*")
 YOURS = ("config.json", "stats.json", "unknown_trials.txt")
-
-
-def noted():
-    """What the installer wrote down, by name. Empty if this is not an installed copy."""
-    values = {}
-    try:
-        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, KEY) as key:
-            for index in range(winreg.QueryInfoKey(key)[1]):
-                name, value, _ = winreg.EnumValue(key, index)
-                values[name] = value
-    except OSError:
-        pass
-    return values
 
 
 def ask(question):
@@ -98,8 +81,8 @@ def main():
     for line in console.banner():
         log.info("%s", line)
 
-    installed = noted()
-    if os.path.normcase(installed.get("InstallLocation", "")) != os.path.normcase(HERE):
+    installed = system.installed()
+    if not installed:
         log.error("%s", ui("un_not_installed"))
         return 1
     asks = not {"--yes", "--all"} & set(sys.argv)
@@ -122,7 +105,7 @@ def main():
         for path in left:
             log.warning(" × %s", ui("un_left", path=path))
     if not left:
-        winreg.DeleteKey(winreg.HKEY_CURRENT_USER, KEY)
+        winreg.DeleteKey(winreg.HKEY_CURRENT_USER, system.UNINSTALL_KEY)
         log.info(" √ %s", ui("un_done"))
         if not everything and any(os.path.exists(os.path.join(HERE, name)) for name in YOURS):
             log.info(" · %s", ui("un_kept", path=HERE))

@@ -26,10 +26,11 @@ cannot show games.
    and open it. The installer is not signed, so:
    - if Windows says that it protected your PC, click **More info**, then
      **Run anyway**;
-   - if your antivirus wants to look at it first, let it finish. Avast does so
-     for a few seconds, then the installation goes on by itself.
+   - if your antivirus wants to look at it first, let it finish. Avast can take
+     a minute or two, then the installation goes on by itself.
 2. Leave **Start with Windows** ticked and click **Install**. It will wait for
-   the game without a window, using next to nothing.
+   the game as [an icon next to the clock](#the-icon-next-to-the-clock), using
+   next to nothing.
 3. Start the game with Discord open. The card shows up by itself.
 
 If it does not, open **Better Outlast Presence > Check that everything works**
@@ -66,7 +67,8 @@ Uninstall. It asks whether to delete your settings and statistics as well.
   Murkoff's logo. Hovering it shows the season, the active variators, and the
   map when the second line has no room for it.
 - Hovering the small image gives the server during a trial. In the Sleep Room the
-  small image is your last trial, with its result.
+  small image is your last trial, with its difficulty and its result:
+  `Last trial: Kill the Snitch - Standard - Completed in 18:24 - Grade A+`.
 - In the Sleep Room the card follows the screen you have open: the Terminal, the
   Director, the staff, the cell decoration, Invasion, the rewards, the news, the
   tutorials.
@@ -75,16 +77,27 @@ Some things the game does not write down, so they cannot be shown: which staff
 station you are at (other than the Director), and the arm wrestling and Stroop
 tables.
 
+## The icon next to the clock
+
+It is there for as long as the program runs. Windows hides new icons behind the
+**^** arrow: drag it out of there to keep it in sight.
+
+![The menu of the icon](images/tray.png)
+
+Right-click it to hide your card, to choose whether it starts with Windows, or
+to **quit**. A click opens the console, and hovering it says what your card shows.
+
 ## The console
 
-Open **Better Outlast Presence** in the Start menu. It takes over from the copy
-in the background, and hands back to it when you close it.
+Click the icon next to the clock, or open **Better Outlast Presence** in the
+Start menu. The console takes over from the copy in the background, and hands
+back to it when you close it.
 
 | Key | |
 | --- | --- |
 | `H` | Hide your card on Discord, or show it again |
 | `S` | Your statistics instead of the subject file |
-| `Q` | Quit, or go back to the background if it starts with Windows |
+| `Q` | Quit, or go back to the background if it starts with Windows. **Quit** in the menu of the icon ends both |
 
 It adapts to the size of its window. If the effects bother you, set
 `"console_effects": false`; `"console": "plain"` prints one line per event
@@ -129,6 +142,7 @@ want to change, and save. It applies at once. For example:
 | `show_lobby_game` | `true` | `Playing chess` |
 | `show_player_name` | `false` | Your name in the game, for everyone who sees your profile |
 | `track_stats` | `true` | Count your trials |
+| `tray_icon` | `true` | The icon next to the clock |
 | `console` | `"full"` | `"plain"` for one line per event |
 | `console_effects` | `true` | Static, glitches and movement in the console |
 | `use_color` | `true` | Colours. The full console needs them |
@@ -161,6 +175,7 @@ Start with **Check that everything works** in the Start menu.
 | --- | --- |
 | "Windows protected your PC" | The installer is not signed, a certificate is expensive. **More info**, then **Run anyway**. |
 | The antivirus holds the installer back | It looks at any program it has never seen. Let it finish. |
+| No icon next to the clock | It is behind the **^** arrow. Windows takes the console for another program: drag its icon out as well. |
 | Nothing on Discord | Use the Discord app, not a browser. In Discord, Settings > Activity Privacy must allow sharing your activity. |
 | Two activities for the game | Discord also detects the game by itself. In Discord, Settings > Registered Games, turn detection off for The Outlast Trials. |
 | No button on your card | Discord does not show you your own buttons. Others see them. |
@@ -188,7 +203,7 @@ Open `run.bat`, or use the command line:
 | Command | |
 | --- | --- |
 | `python main.py` | The console |
-| `--background` | Without a window |
+| `--background` | Without a window, as an icon next to the clock |
 | `--stop` | Stop the copy that is running |
 | `--startup on`, `--startup off` | Start with Windows, or not |
 | `--doctor` | Check Discord, the game and the settings |
@@ -216,6 +231,7 @@ python tools/build_installer.py     build the installer (needs Inno Setup 6)
 | `config.py` | The settings and their defaults |
 | `presence.py` | Talks to Discord |
 | `console.py`, `thumbnails.py` | The console and its pictures |
+| `tray.py` | The icon next to the clock |
 | `stats.py` | The statistics |
 | `system.py` | What is asked of Windows |
 | `doctor.py`, `check.py`, `demo.py` | `--doctor`, `--check`, `--demo` |

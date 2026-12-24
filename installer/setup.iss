@@ -89,12 +89,12 @@ en.SelectTasksDesc=You can change your mind later by running this installer agai
 fr.SelectTasksDesc=Vous pourrez changer d'avis plus tard en relançant cet installateur.
 en.SelectTasksLabel2=Choose what suits you, then click Install.
 fr.SelectTasksLabel2=Choisissez ce qui vous convient, puis cliquez sur Installer.
-en.FinishedLabel=[name] is installed.%n%nStart The Outlast Trials with the Discord app open: the card shows up by itself. If it does not, open "Check that everything works" in the Start menu.
-fr.FinishedLabel=[name] est installé.%n%nLancez The Outlast Trials avec l'application Discord ouverte : la carte apparaît toute seule. Si ce n'est pas le cas, ouvrez « Vérifier que tout marche » dans le menu Démarrer.
+en.FinishedLabel=[name] is installed.%n%nStart The Outlast Trials with the Discord app open: the card shows up by itself. If it does not, open "Check that everything works" in the Start menu.%n%nIts icon is next to the clock, behind the ^ arrow at first. Right-click it to hide your card or to quit.
+fr.FinishedLabel=[name] est installé.%n%nLancez The Outlast Trials avec l'application Discord ouverte : la carte apparaît toute seule. Si ce n'est pas le cas, ouvrez « Vérifier que tout marche » dans le menu Démarrer.%n%nSon icône est près de l'horloge, d'abord derrière la flèche ^. Un clic droit dessus permet de cacher votre carte ou de quitter.
 
 [CustomMessages]
-en.StartupTask=Start with Windows, without a window (recommended: it waits for the game, using next to nothing)
-fr.StartupTask=Démarrer avec Windows, sans fenêtre (conseillé : il attend le jeu sans presque rien consommer)
+en.StartupTask=Start with Windows, as an icon next to the clock (recommended: it waits for the game, using next to nothing)
+fr.StartupTask=Démarrer avec Windows, en icône près de l'horloge (conseillé : il attend le jeu sans presque rien consommer)
 en.DesktopTask=Put a shortcut on the desktop
 fr.DesktopTask=Mettre un raccourci sur le Bureau
 en.OpenNow=Open the observation console now
@@ -175,6 +175,18 @@ end;
 function Resumes: Boolean;
 begin
   Result := WasRunning or WizardIsTaskSelected('startup');
+end;
+
+// The last page offers to open the console. Without it, the copy without a window starts at once.
+function NextButtonClick(CurPageID: Integer): Boolean;
+var
+  ResultCode: Integer;
+begin
+  Result := True;
+  if (CurPageID = wpFinished) and not WizardSilent and Resumes
+     and not ((WizardForm.RunList.Items.Count > 0) and WizardForm.RunList.Checked[0]) then
+    Exec(ExpandConstant('{app}\python\pythonw.exe'), ExpandConstant('"{app}\main.py" --background'), ExpandConstant('{app}'),
+         SW_SHOWNORMAL, ewNoWait, ResultCode);
 end;
 
 // The running copy stops before its files are replaced.

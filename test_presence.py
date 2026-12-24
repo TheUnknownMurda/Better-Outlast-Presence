@@ -418,7 +418,38 @@ class Endings(Quiet):
         self.assertEqual(payload["details"], "In the Sleep Room")
         self.assertEqual(payload["small_image"], "ps_trial")
         self.assertEqual(payload["small_text"],
-                         "Last trial: Kill the Snitch - Completed in 3:57 - Grade A-")
+                         "Last trial: Kill the Snitch - Standard - Completed in 3:57 - Grade A-")
+
+    def test_the_last_trial_names_its_difficulty(self):
+        for level, english, french in (("Easy", " - Introductory", " - Introduction"),
+                                       ("Normal", " - Standard", " - Standard"),
+                                       ("Hard", " - Intensive", " - Intensif"),
+                                       ("Insane", " - Psychosurgery", " - Psychochirurgie"),
+                                       ("Nightmare", " - Nightmare", " - Nightmare"),   # one we do not know
+                                       ("Undefined", "", "")):
+            session, _ = replay(SESSION_LOG[:17])
+            feed(session, world(TRIAL_WORLD), stage_info("programCorePS", "PS_Trial", "PoliceStation", level),
+                 HIDING, STARTED, clock="26.%02d:000")
+            feed(session, phase("StageFailed", "StageEnding"), clock="28.%02d:003")
+            payload = feed(session, world(LOBBY_WORLD, "?Source=ExperimentFail"), clock="29.%02d:000")
+            self.assertEqual(payload["small_text"],
+                             "Last trial: Kill the Snitch%s - Failed after 1:57" % english)
+            # The console says it as well, in its own language.
+            strings.set_console_language("fr")
+            self.assertEqual(session.last_trial_text(strings.ui),
+                             "Kill the Snitch%s - Échouée après 1:57" % french)
+
+    def test_the_longest_last_trial_fits_on_discord(self):
+        session = GameInfo()
+        for language in strings.available():
+            strings.set_language(language)
+            for name in set(game_constants.trial_names.values()):
+                for level in game_constants.difficulty:
+                    session.last_trial = {"name": name, "level": level, "outcome": "failed",
+                                          "seconds": 11045, "grade": "A+"}
+                    said = strings.text("last_trial", trial=session.last_trial_text())
+                    self.assertLessEqual(len(said), 128, said)
+                    self.assertIn("3:04:05", said)
 
     def test_a_grade_that_comes_after_the_result(self):
         session = self.in_trial()
@@ -563,6 +594,8 @@ class Therapies(Quiet):
         self.assertEqual(len(trials), 1)
         self.assertEqual((trials[0]["name"], trials[0]["outcome"]), ("Hunt", "played"))
         self.assertEqual(trials[0]["seconds"], 597 + 600)   # both rounds, not the break between
+        payload = feed(session, world(LOBBY_WORLD, "?Source=Experiment"), clock="48.%02d:000")
+        self.assertEqual(payload["small_text"], "Last trial: Hunt - Match over - Grade B+")
 
     def test_joining_a_trial_in_progress(self):
         session = GameInfo()

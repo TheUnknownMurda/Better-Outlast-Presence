@@ -10,11 +10,12 @@ Names, ids and addresses in the examples are made up.
 | Logs of 7.0 | 2026-09-19 | two trials, from the search to `ExperimentFail` |
 | The game's executable, 7.2 and 8.0 | 2026-12-22 | names of the phases and travel sources, templates of the messages |
 | Recorded lines published with [kadrxy/toto](https://github.com/kadrxy/toto) | December 2026 | end of a trial, grades, Escalation, Hunt, joining in progress. Only the facts were used: it has no license |
+| A player's card on Discord | 2026-12-23 | the end of a trial: `Disrupt the Neighborhood`, its time and its grade |
 | [Patch notes](https://store.steampowered.com/news/app/1304930/view/683020539207355663), [wiki](https://outlast.fandom.com/wiki/Category:Trials) | December 2026 | names of the trials and maps |
 
-**Not seen on this PC yet:** a trial on 8.0 past its shuttle, an Escalation, a
-Hunt, an Invasion and the results. They are covered by the tests, with lines in
-the recorded format.
+**Not seen in a log of this PC yet:** a trial on 8.0 past its shuttle, an
+Escalation, a Hunt, an Invasion and the results. They are covered by the tests,
+with lines in the recorded format.
 
 ## The log
 
@@ -139,13 +140,32 @@ shorter than 2 or longer than 128 characters. Cards are therefore checked,
 compared and held back before they are sent, and only the last one of a burst
 goes out.
 
+## The icon next to the clock
+
+- Windows 11 puts a new icon behind the `^` arrow, and only the user can take it
+  out of there. It remembers that for each program: once for `pythonw.exe`, which
+  has no window, and once for `python.exe`, which has the console.
+- When Explorer restarts it says `TaskbarCreated` to every window, and the icon is
+  put back. When the taskbar is not there yet, as when Windows starts, it is tried
+  again every two seconds.
+- The menu is dark like Windows through function 135 of `uxtheme.dll`, which
+  Microsoft does not document. Without it the menu is light.
+- Any other way to end the program is taken as **Quit**: `taskkill` without `/f`,
+  and Windows closing.
+
+Checked on this PC on 2026-12-23, from the source and installed: the icon and its
+menu in both languages, each entry, the console opened from it and the icon that
+comes back once it is closed. The tooltip and the left click were tried with the
+mouse, the menu by sending the icon the message Windows sends for a right click.
+
 ## Antivirus
 
-Tried with Avast on 2026-12-22, each time with files it had never seen:
+Tried with Avast on 2026-12-22 and 23, each time with files it had never seen:
 
-- **Installing** opens two windows, "suspicious file detected", for the installer
-  and its temporary copy. It analyses them for a few seconds, then lets them go on.
-  Only signing the installer would avoid it.
+- **Installing** opens one or two windows, "suspicious file detected", for the
+  installer and its temporary copy. It analyses each for a few seconds, up to
+  half a minute, then lets it go on. Only signing the installer would avoid it.
+- **The icon** opens none.
 - **Uninstalling** used to open one for Inno Setup's `unins000.exe`, an unknown
   program without a signature. There is no such program any more: Windows runs
   `uninstall.bat`, which only needs `cmd.exe` and the Python that came along, both
@@ -155,10 +175,12 @@ Tried with Avast on 2026-12-22, each time with files it had never seen:
 
 ## Cost
 
-Measured over 35 seconds, on 2026-12-22, with a log growing by ten lines a second:
+Measured over 35 seconds, on 2026-12-23, with a log growing by ten lines a second:
 
 | | Processor (of one core) | Memory |
 | --- | --- | --- |
-| Without a window, waiting | under 0.01 % | 27 MB |
-| Without a window, during a game | 0.2 % | 26 MB |
-| With the console, during a game | 1.5 %, and 0.7 % for its window | 27 MB, and 10 MB |
+| Without a window, waiting | under 0.01 % | 30 MB |
+| Without a window, during a game | 0.5 % | 30 MB |
+| With the console, during a game | 2 %, and 1 to 2 % for its window | 30 MB, and 10 MB |
+
+The icon adds 1 MB and no processor time that could be measured.

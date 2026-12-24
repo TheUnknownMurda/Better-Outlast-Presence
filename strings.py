@@ -121,6 +121,15 @@ STRINGS = {
         "key_file": "subject file",
         "key_quit": "quit",
         "key_back": "to the background",
+        # --- the icon next to the clock ---
+        "tray_open": "Open the console",
+        "tray_hide": "Hide the card",
+        "tray_show": "Show the card",
+        "tray_startup": "Start with Windows",
+        "tray_settings": "Settings",
+        "tray_quit": "Quit",
+        "tray_no_discord": "Discord is not running",
+        "tray_refused": "Discord refuses the connection",
         # --- console: the messages ---
         "msg_log": "Reading {path}",
         "msg_waiting": "Waiting for The Outlast Trials to start",
@@ -310,6 +319,15 @@ STRINGS = {
         "key_file": "dossier",
         "key_quit": "quitter",
         "key_back": "en arrière-plan",
+        # --- the icon next to the clock ---
+        "tray_open": "Ouvrir la console",
+        "tray_hide": "Cacher la carte",
+        "tray_show": "Montrer la carte",
+        "tray_startup": "Démarrer avec Windows",
+        "tray_settings": "Réglages",
+        "tray_quit": "Quitter",
+        "tray_no_discord": "Discord n'est pas ouvert",
+        "tray_refused": "Discord refuse la connexion",
         # --- console: the messages ---
         "msg_log": "Lecture de {path}",
         "msg_waiting": "En attente de The Outlast Trials",

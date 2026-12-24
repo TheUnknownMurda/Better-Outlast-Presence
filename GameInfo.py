@@ -124,6 +124,12 @@ def result_text(outcome, seconds, grade, say=strings.text):
     return " - ".join(part for part in (said, marks) if part) or None
 
 
+def level_text(level, say=strings.text):
+    """'Psychosurgery' for "Insane", or the game's own word for one we do not know."""
+    key = difficulty.get(level)
+    return say(key) if key else level
+
+
 def _field(line, key):
     """Read `key: value,` out of a log line without ever raising."""
     _, found, rest = line.partition(key)
@@ -217,8 +223,7 @@ class GameInfo:
     # -- readable facts ------------------------------------------------------
 
     def difficulty_text(self, say=strings.text):
-        key = difficulty.get(self._difficulty)
-        return say(key) if key else self._difficulty
+        return level_text(self._difficulty, say)
 
     @property
     def variator_names(self):
@@ -241,8 +246,9 @@ class GameInfo:
         if not self.last_trial:
             return None
         last = self.last_trial
-        result = result_text(last["outcome"], last["seconds"], last["grade"], say)
-        return " - ".join(part for part in (last["name"], result) if part)
+        facts = (last["name"], level_text(last["level"], say),
+                 result_text(last["outcome"], last["seconds"], last["grade"], say))
+        return " - ".join(fact for fact in facts if fact)
 
     # -- log parsing --------------------------------------------------------
 
@@ -473,6 +479,7 @@ class GameInfo:
         name = self.trial_name or self.program_text or self.trial_map or self.trial_id
         record = {
             "name": name, "map": self.trial_map, "program": self.program_text,
+            "level": self._difficulty if self.program != HUNT else None,    # a match has none
             # In one language whatever the presence speaks, or the statistics
             # would count the same difficulty twice.
             "difficulty": strings.STRINGS[strings.FALLBACK].get(
